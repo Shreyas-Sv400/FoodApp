@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # FoodSense — Major Project
 
 **Intelligent Food Analysis Website**
@@ -101,3 +102,6 @@ Collections:
 ## Disclaimer
 
 Demo / academic use only. Not medical advice. Image recognition uses offline catalog matching for reliable demos; replaceable with real CV models in future work.
+=======
+# FoodApp
+>>>>>>> b6e34920ae94b4e9ba2c9b6b1d34ff78069de0a6
