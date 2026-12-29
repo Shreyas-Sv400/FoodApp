@@ -9,6 +9,7 @@ const state = {
   weeklyPlan: null,
   weeklyFormValues: null,
   weeklyAutoKey: "",
+  liveOriginal: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -128,10 +129,10 @@ async function loadFoods() {
 
 function renderMacros(n) {
   const items = [
-    ["Calories", `${Math.round(n.calories)} kcal`],
-    ["Protein", `${n.protein_g} g`],
-    ["Carbs", `${n.carbs_g} g`],
-    ["Fat", `${n.fat_g} g`],
+    ["Calories", n.calories == null ? "Unavailable" : `${Math.round(n.calories)} kcal`],
+    ["Protein", displayNutrient(n.protein_g, "g")],
+    ["Carbs", displayNutrient(n.carbs_g, "g")],
+    ["Fat", displayNutrient(n.fat_g, "g")],
   ];
   $("macroRow").innerHTML = items
     .map(([label, val]) => `<div class="macro"><span>${label}</span><strong>${val}</strong></div>`)
@@ -141,11 +142,11 @@ function renderMacros(n) {
 function renderHidden(h) {
   $("hiddenCard").innerHTML = `
     <h3>Hidden macro detection</h3>
-    <div class="risk ${h.risk_level}">Risk · ${h.risk_level}</div>
+    <div class="risk">${esc(h.risk_level)}</div>
     <div class="hidden-stats">
-      <div><span>Est. oil</span><strong>${h.oil_g} g</strong></div>
-      <div><span>Added sugar</span><strong>${h.added_sugar_g} g</strong></div>
-      <div><span>Salt</span><strong>${h.salt_g} g</strong></div>
+      <div><span>Identified oil</span><strong>${displayNutrient(h.oil_g, "g")}</strong></div>
+      <div><span>Added sugar</span><strong>${displayNutrient(h.added_sugar_g, "g")}</strong></div>
+      <div><span>Salt equivalent</span><strong>${displayNutrient(h.salt_g, "g")}</strong></div>
     </div>
     <ul class="clean">
       <li>${h.oil_note}</li>
@@ -156,23 +157,29 @@ function renderHidden(h) {
 }
 
 function renderDual(d) {
+  const density = d.nutrient_density;
+  const sustainability = d.sustainability;
   $("dualCard").innerHTML = `
     <h3>Dual scoring system</h3>
     <div class="dual-grid">
       <div class="score-pill">
         <span>Nutrient density</span>
-        <strong>${d.nutrient_density}</strong>
-        <span>${d.nutrient_label}</span>
-        <div class="meter"><i style="width:${d.nutrient_density}%"></i></div>
+        <strong>${density == null ? "Unavailable" : density}</strong>
+        <span>${esc(d.nutrient_label)}</span>
+        <div class="meter"><i style="width:${density || 0}%"></i></div>
       </div>
       <div class="score-pill">
         <span>Sustainability</span>
-        <strong>${d.sustainability}</strong>
-        <span>${d.sustainability_label}</span>
-        <div class="meter"><i style="width:${d.sustainability}%"></i></div>
+        <strong>${sustainability == null ? "Unavailable" : sustainability}</strong>
+        <span>${esc(d.sustainability_label)}</span>
+        <div class="meter"><i style="width:${sustainability || 0}%"></i></div>
       </div>
     </div>
-    <p><strong>Combined grade ${d.grade}</strong> · score ${d.combined}/100 · ~${d.carbon_kg} kg CO₂e · ~${d.water_liters} L water</p>
+    <p><strong>Combined grade ${d.grade ?? "Unavailable"}</strong> · ${d.combined == null ? "Score unavailable" : `Score ${d.combined}/100`}</p>
+    <p>Carbon ${displayNutrient(d.carbon_kg, "kg CO₂e")} · Freshwater ${displayNutrient(d.water_liters, "L")}</p>
+    ${d.footprint_note ? `<p class="muted">${esc(d.footprint_note)} Coverage: ${d.footprint_coverage}%.
+      <a href="https://ourworldindata.org/grapher/ghg-per-kg-poore" target="_blank" rel="noopener">Carbon data</a> ·
+      <a href="https://ourworldindata.org/grapher/water-withdrawals-per-kg-poore" target="_blank" rel="noopener">Water data</a></p>` : ""}
     <ul class="clean">
       ${[...d.highlights, ...d.concerns].map((x) => `<li>${x}</li>`).join("") || "<li>No extra notes.</li>"}
     </ul>
@@ -182,7 +189,7 @@ function renderDual(d) {
 function renderCondition(el, block) {
   el.innerHTML = `
     <h3>${block.title}</h3>
-    <div class="${fitClass(block.fit)}">${block.fit} · ${block.score}/100</div>
+    <div class="${fitClass(block.fit)}">${esc(block.fit)}${block.score == null ? "" : ` · ${block.score}/100`}</div>
     <ul class="clean">
       ${block.bullets.map((b) => `<li>${b}</li>`).join("")}
     </ul>
@@ -226,7 +233,7 @@ function renderPlan(p) {
           (m) => `
         <button type="button" class="pick" data-id="${m.food_id}">
           <strong>${m.name}</strong>
-          <span>${m.category} · ${m.calories} kcal · match ${m.match_score}</span>
+          <span>${esc(m.category)} · ${m.calories} kcal${m.match_score == null ? "" : ` · match ${m.match_score}`}</span>
           <span>${m.why}</span>
         </button>`
         )
@@ -445,6 +452,7 @@ function renderWeeklyPlan(plan) {
       </div>
     </div>
     <p class="muted">${esc(plan.guidance)}</p>
+    ${plan.user_notes ? `<p class="muted">Notes for manual review: ${esc(plan.user_notes)}</p>` : ""}
     ${plan.database_id ? `<p class="db-note">Saved to MongoDB · ${esc(plan.database_id)}</p>` : ""}
     <div class="strategy-list">
       ${(plan.nutrition_strategy || []).map((item) => `<span>${esc(item)}</span>`).join("")}
@@ -635,6 +643,11 @@ function scheduleRecalc() {
 }
 
 function renderResult(data) {
+  if (data.mode === "live") {
+    renderLiveResult(data);
+    return;
+  }
+  ["scores", "guide", "plan"].forEach((id) => { $(id).hidden = false; });
   state.selectedId = data.food_id;
   $("resultShell").hidden = false;
   $("resultName").textContent = data.food_name;
@@ -684,6 +697,149 @@ function renderResult(data) {
 
   const note = $("liveNote");
   if (note) note.textContent = "Plate updated from your ingredient amounts.";
+}
+
+function displayNutrient(value, unit) {
+  return value == null ? "Unavailable" : `${value} ${unit}`;
+}
+
+function renderLiveResult(data) {
+  state.selectedId = null;
+  $("resultShell").hidden = false;
+  $("resultEyebrow").textContent = "Whole meal estimate";
+  $("resultName").textContent = data.food_name;
+  const n = data.nutrients;
+  $("resultMeta").textContent = `Fiber ${displayNutrient(n.fiber_g, "g")} · Sugar ${displayNutrient(n.sugar_g, "g")} · Sodium ${displayNutrient(n.sodium_mg, "mg")}`;
+  $("confidenceBadge").hidden = true;
+  $("candidates").hidden = true;
+  renderMacros(n);
+  ["scores", "guide", "plan"].forEach((id) => { $(id).hidden = false; });
+  renderLiveEditor(data.food_items, data.notes, data.notice);
+  renderHidden(data.hidden);
+  renderDual(data.dual_score);
+  renderCondition($("pregnancyCard"), data.pregnancy);
+  renderCondition($("diabetesCard"), data.diabetes);
+  renderPlan(data.personalized);
+}
+
+function renderLiveEditor(items, notes = "", notice = "") {
+  const card = $("customizeCard");
+  card.innerHTML = `
+    <h3>Meal components</h3>
+    <p class="muted">${esc(notice || "Review portions and USDA matches before recalculating.")}</p>
+    ${notes ? `<p class="muted">${esc(notes)}</p>` : ""}
+    <form id="liveMealForm">
+      <div id="liveComponents"></div>
+      <div class="live-actions">
+        <button type="button" class="btn ghost" id="addComponent">Add food</button>
+        ${state.liveOriginal ? '<button type="button" class="btn ghost" id="resetLive">Reset scan portions</button>' : ""}
+        <button type="submit" class="btn primary">Recalculate whole meal</button>
+      </div>
+      <p id="liveStatus" class="muted" role="status"></p>
+    </form>`;
+  const list = $("liveComponents");
+
+  function appendRow(item = {}) {
+    const row = document.createElement("div");
+    row.className = "live-component";
+    row.dataset.fdcId = item.fdc_id || "";
+    row.innerHTML = `
+      <label>Food name <input class="live-name" required maxlength="120" value="${esc(item.name || "")}" /></label>
+      <label>Portion in grams <input class="live-grams" type="number" required min="0.1" max="5000" step="0.1" value="${esc(item.grams || 100)}" /></label>
+      <input class="live-range" type="range" aria-label="Adjust portion" min="0.1" max="${Math.min(5000, Math.max(500, Math.ceil((item.grams || 100) * 2)))}" step="0.1" value="${esc(item.grams || 100)}" />
+      <label>USDA search term <input class="live-query" required maxlength="160" value="${esc(item.search_query || "")}" /></label>
+      <p class="muted live-match">${item.fdc_id ? `Matched: ${esc(item.description)}` : "Choose a match or use the first search result on recalculation."}</p>
+      ${item.nutrients ? `<p class="muted">${displayNutrient(item.nutrients.calories, "kcal")} · P ${displayNutrient(item.nutrients.protein_g, "g")} · C ${displayNutrient(item.nutrients.carbs_g, "g")} · F ${displayNutrient(item.nutrients.fat_g, "g")}</p>` : ""}
+      <label class="match-label" hidden>USDA match <select class="live-matches"></select></label>
+      <div class="live-actions">
+        <button type="button" class="btn ghost find-match">Find USDA matches</button>
+        <button type="button" class="btn ghost remove-component">Remove</button>
+      </div>`;
+    row.querySelector(".live-query").addEventListener("input", () => {
+      row.dataset.fdcId = "";
+      row.querySelector(".live-match").textContent = "Search term changed. Find a match or recalculate.";
+      row.querySelector(".match-label").hidden = true;
+    });
+    const grams = row.querySelector(".live-grams");
+    const range = row.querySelector(".live-range");
+    range.addEventListener("input", () => { grams.value = range.value; });
+    grams.addEventListener("input", () => {
+      if (Number(grams.value) > Number(range.max)) range.max = Math.min(5000, Math.ceil(Number(grams.value)));
+      range.value = grams.value;
+    });
+    row.querySelector(".find-match").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      const query = row.querySelector(".live-query").value.trim();
+      if (!query) return;
+      button.disabled = true;
+      try {
+        const matches = await api(`/api/meal/search?q=${encodeURIComponent(query)}`);
+        if (row.querySelector(".live-query").value.trim() !== query) return;
+        const select = row.querySelector(".live-matches");
+        select.replaceChildren();
+        matches.forEach((match) => {
+          const option = document.createElement("option");
+          option.value = match.fdc_id;
+          option.textContent = match.description;
+          select.appendChild(option);
+        });
+        if (!matches.length) throw new Error("No complete USDA matches. Try a different search.");
+        row.dataset.fdcId = matches[0].fdc_id;
+        row.querySelector(".live-match").textContent = `Selected: ${matches[0].description}`;
+        row.querySelector(".match-label").hidden = false;
+        select.onchange = () => {
+          row.dataset.fdcId = select.value;
+          row.querySelector(".live-match").textContent = `Selected: ${select.selectedOptions[0].textContent}`;
+        };
+      } catch (err) {
+        $("liveStatus").textContent = err.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+    row.querySelector(".remove-component").addEventListener("click", () => {
+      if (list.children.length > 1) row.remove();
+    });
+    list.appendChild(row);
+  }
+  items.forEach(appendRow);
+  card.insertAdjacentHTML("beforeend", renderIngredientBreakdown(items.map((item) => ({
+    name: esc(item.name), amount: item.grams, unit: "g", calories: item.nutrients?.calories
+  })).filter((item) => item.calories != null)));
+  $("addComponent").addEventListener("click", () => {
+    if (list.children.length < 16) appendRow();
+  });
+  $("resetLive")?.addEventListener("click", () => {
+    renderLiveEditor(state.liveOriginal.food_items, state.liveOriginal.notes, state.liveOriginal.notice);
+    $("liveStatus").textContent = "Original portions restored. Recalculate to update totals and guidance.";
+  });
+  $("liveMealForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const components = Array.from(list.children).map((row) => ({
+      name: row.querySelector(".live-name").value.trim(),
+      search_query: row.querySelector(".live-query").value.trim(),
+      grams: Number(row.querySelector(".live-grams").value),
+      fdc_id: row.dataset.fdcId ? Number(row.dataset.fdcId) : null,
+    }));
+    const submit = event.currentTarget.querySelector("[type=submit]");
+    submit.disabled = true;
+    $("liveStatus").textContent = "Recalculating…";
+    try {
+      const result = await api("/api/meal/estimate", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ components, meal_name: $("resultName").textContent,
+          goal: $("goal").value, diet_style: $("diet").value }),
+      });
+      result.food_name = $("resultName").textContent;
+      result.notes = notes;
+      renderLiveResult(result);
+      $("liveStatus").textContent = "Whole meal updated.";
+    } catch (err) {
+      $("liveStatus").textContent = err.message;
+    } finally {
+      submit.disabled = false;
+    }
+  });
 }
 
 async function analyzeWithIngredients(quiet) {
@@ -741,31 +897,19 @@ async function analyzeCatalog() {
 }
 
 async function analyzeImage(forceFoodId) {
-  if (!state.file && !forceFoodId) {
-    return analyzeCatalog();
-  }
-  if (!state.file) {
-    state.selectedId = forceFoodId;
-    return analyzeCatalog();
-  }
+  if (!state.file) return analyzeCatalog();
   setStatus("Recognizing image…");
   $("analyzeBtn").disabled = true;
   try {
     const fd = new FormData();
     fd.append("file", state.file);
-    fd.append("hint", $("hint").value || "");
-    fd.append("servings", $("servings").value || "1");
     fd.append("goal", $("goal").value);
     fd.append("diet_style", $("diet").value);
-    if (forceFoodId) fd.append("food_id", forceFoodId);
-    if (Object.keys(state.amounts).length) {
-      fd.append("ingredients_json", JSON.stringify(currentAmounts()));
-    }
     const data = await api("/api/recognize", { method: "POST", body: fd });
-    state.selectedId = data.food_id;
-    if (!forceFoodId) state.amounts = {};
+    state.amounts = {};
+    state.liveOriginal = data;
     renderResult(data);
-    setStatus(data.database_id ? "Recognition complete and saved to MongoDB." : data.vision?.reason || "Recognition complete — customize ingredients below.");
+    setStatus("Photo analyzed. Review the portions and USDA matches below.");
     document.getElementById("customize").scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (err) {
     setStatus(err.message);
@@ -788,9 +932,6 @@ function wireUpload() {
     const url = URL.createObjectURL(file);
     preview.src = url;
     preview.hidden = false;
-    if (!$("hint").value) {
-      $("hint").value = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
-    }
     setStatus(`Ready to scan “${file.name}”`);
   };
 
@@ -823,7 +964,6 @@ $("demoBtn").addEventListener("click", () => {
   state.file = null;
   state.amounts = {};
   $("goal").value = "balanced";
-  $("hint").value = "masala dosa";
   document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.id === "masala_dosa"));
   analyzeCatalog();
 });

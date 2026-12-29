@@ -766,3 +766,14 @@ ul.clean li { margin-bottom: 0.4rem; }
   .hero { min-height: auto; padding-top: 2rem; }
   .hero-visual { min-height: 260px; }
 }
+[hidden] { display: none !important; }
+
+.live-component {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.live-component label { display: grid; gap: 0.3rem; }
+.live-component select { width: 100%; }
+.live-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.8rem; }
