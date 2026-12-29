@@ -1,107 +1,114 @@
-<<<<<<< HEAD
-# FoodSense — Major Project
+# FoodSense
 
-**Intelligent Food Analysis Website**
+FoodSense estimates the nutrition of an entire photographed meal. Upload a
+photo of rice and chicken curry, review the detected components and their
+estimated cooked weights, and see the combined calories, protein, carbs and fat.
+Fiber, sugar and sodium are shown when available.
 
-Academic major project that demonstrates:
+## How it works
 
-1. Food image recognition (calories + macros)  
-2. Hidden macro detection (oil, sugar, salt)  
-3. Pregnancy nutrition guidance  
-4. Diabetes-friendly diet recommendations  
-5. Sustainability + nutrient density dual scoring  
-6. Personalized diet suggestions, including manual Monday-to-Sunday diet charts for cut, bulk, and weight loss with selectable single days or day ranges  
-7. Optional MongoDB storage for analyses, custom ingredients, profiles, and weekly plans  
+1. The server validates and resizes the uploaded image, removes metadata, and
+   sends it to the Groq vision API for component identification and
+   estimated edible weights.
+2. Each component is matched against USDA FoodData Central. A search ranking
+   favors preparation terms and avoids adding an unrequested starch to a curry
+   match. The selected USDA description is shown for review.
+3. Each nutrient is scaled by grams / 100 and summed across the entire meal.
+   Curry can be treated as a prepared dish including gravy and oil. Avoid
+   adding the same oil or rice twice.
+4. Edit weights, search for another USDA match, add or remove foods, and
+   recalculate. The ingredient contribution chart, guidance and scores update
+   with the reviewed meal. Missing nutrient data is displayed as unavailable.
 
----
+Photos are sent to Groq. Food search terms are sent to USDA. Neither service
+is called for the separate offline catalog demo. Estimates may be inaccurate,
+especially for hidden ingredients, portion sizes and regional recipes. Review
+matches and use measured weights where possible. This is not medical advice.
 
-## Quick start (full setup + demo)
+## Setup
 
-1. Install **Python 3.10+** and enable **Add to PATH**  
-2. Open `D:\Food App`  
-3. Double-click **`setup_and_demo.bat`**  
-4. Browser opens **http://127.0.0.1:8000**  
+Requires Python 3.10 or newer.
 
-Detailed steps: **[SETUP.md](SETUP.md)**
-
-| Script | Purpose |
-|--------|---------|
-| `setup_and_demo.bat` | Create venv, install packages, start server, open demo |
-| `run.bat` | Start server again after first setup |
-| `stop_server.bat` | Stop process on port 8000 |
-
----
-
-## Documentation (for submission / viva)
-
-| Document | Contents |
-|----------|----------|
-| [SETUP.md](SETUP.md) | Complete installation and run guide |
-| [docs/MAJOR_PROJECT_REPORT.md](docs/MAJOR_PROJECT_REPORT.md) | Abstract, objectives, modules, APIs, limitations |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design diagrams |
-| [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | Step-by-step viva demo speech |
-
----
-
-## Tech stack
-
-- **Backend:** Python, FastAPI, Uvicorn, Pydantic  
-- **Frontend:** HTML, CSS, JavaScript (`static/`)  
-- **Database:** MongoDB via PyMongo (optional persistence)  
-- **Data:** Offline food catalog + MongoDB records for saved user activity  
-
----
-
-## Modules
-
-| File | Role |
-|------|------|
-| `Main.py` | Website server + REST APIs |
-| `Database.py` | MongoDB connection, health, and persistence helpers |
-| `Food.py` | Catalog + vision keywords |
-| `Food Analyzer.py` | Macros, hidden macros, recognition |
-| `Scoring.py` | Dual nutrient / sustainability scores |
-| `Nutrition Adviser.py` | Pregnancy, diabetes, personalization |
-| `Models.py` / `Schemas.py` | Data contracts |
-| `static/` | Demo website UI |
-
----
-
-## Manual run
-
-```bat
-cd /d "D:\Food App"
+```powershell
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe Main.py
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-- Website: http://127.0.0.1:8000  
-- API docs: http://127.0.0.1:8000/docs  
-- Database status: http://127.0.0.1:8000/api/db-status  
+Edit .env and set:
 
-### MongoDB setup
+```env
+GROQ_API_KEY=your_groq_api_key
+GROQ_VISION_MODEL=qwen/qwen3.8-27b
+FDC_API_KEY=your_usda_api_key
+```
 
-FoodSense runs even if MongoDB is unavailable. To enable storage:
+Get a Groq API key at https://console.groq.com/keys and a USDA
+FoodData Central key at https://fdc.nal.usda.gov/api-key-signup/ . API usage
+is subject to Groq's plan limits and pricing. Keep .env private and never commit it. The model
+must support image input and Structured Outputs. Older .env files with a
+Groq-format key (gsk_...) in OPENAI_API_KEY are also supported. Rename that
+variable to GROQ_API_KEY when convenient.
 
-1. Install and start MongoDB locally, or use MongoDB Atlas.
-2. Copy `.env.example` to `.env`.
-3. Set `MONGODB_URI`, `MONGODB_DB`, and `MONGO_SAVE_USER_DATA=true`.
-4. Restart the app.
+```powershell
+.\.venv\Scripts\python.exe Main.py
+```
 
-Default database: `foodsense_db`
+Open http://127.0.0.1:8000 . Choose a JPG, PNG or WebP photo up to 8 MB, then
+select **Analyze meal**. Review the components under **Customize ingredients**.
+Catalog servings apply to the offline demo. Live scans use the entire pictured
+meal and show ingredient contributions, hidden nutrient estimates, dual scores,
+general condition guidance and a personalized planning interface.
 
-Collections:
+## Estimates and limitations
 
-- `meal_analyses`
-- `profiles`
-- `weekly_diet_plans`
+The nutrient score is an educational heuristic using protein, fiber and sodium
+per 100 kcal. The sustainability score uses estimated carbon intensity for
+mapped commodities. Carbon and water use global averages and approximate
+cooking yields. Unmapped foods and mixed recipes are excluded from those
+figures, and coverage is shown. A combined grade is withheld for partial
+coverage. Oil and added sugar are shown only when separately identified.
+Salt is a sodium-equivalent estimate. Pregnancy and diabetes panels provide
+general information and have no clinical safety score.
 
----
+The weekly planner selects from an illustrative local catalog, adjusts serving
+sizes and reports differences against the supplied targets. It honors catalog
+diet tags, food exclusions and per-meal choices. Free-text notes are displayed
+as user context only and require manual review. The catalog cannot guarantee
+allergen safety or meet every target.
 
-## Disclaimer
+On Windows, setup_and_demo.bat installs dependencies and run.bat starts the app
+after setup. Configure .env before scanning.
 
-Demo / academic use only. Not medical advice. Image recognition uses offline catalog matching for reliable demos; replaceable with real CV models in future work.
-=======
-# FoodApp
->>>>>>> b6e34920ae94b4e9ba2c9b6b1d34ff78069de0a6
+## API
+
+- POST /api/recognize accepts multipart field file and returns a live meal estimate.
+- GET /api/meal/search?q=... returns USDA matches.
+- POST /api/meal/estimate accepts a components list with name, search_query,
+  grams and optional fdc_id. A selected ID takes precedence over the query.
+- POST /api/analyze remains available for the offline catalog.
+- GET /docs provides interactive API documentation.
+
+## Tests
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Tests use mocked external services and need no API keys. Live scans require
+working credentials and network access. Legacy files at the repository root
+contain earlier prototype code and are not used by the running Main.py app.
+
+## Data attribution
+
+Nutrition data from U.S. Department of Agriculture, Agricultural Research
+Service, FoodData Central (https://fdc.nal.usda.gov/).
+API documentation: https://fdc.nal.usda.gov/api-guide/
+
+Environmental data from Joseph Poore and Thomas Nemecek (2018), processed by
+Our World in Data, CC BY. Sources and methodology are available at
+https://ourworldindata.org/grapher/ghg-per-kg-poore and
+https://ourworldindata.org/grapher/water-withdrawals-per-kg-poore .
+General guidance draws on the CDC's
+https://www.cdc.gov/food-safety/foods/pregnant-women.html and
+https://www.cdc.gov/diabetes/healthy-eating/diabetes-meal-planning.html .

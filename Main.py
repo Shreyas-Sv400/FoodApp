@@ -1,27 +1,43 @@
 """FoodSense offline demo API and static website."""
 from __future__ import annotations
 
-import json
+import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
+import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+
+from meal_pipeline import (MAX_IMAGE_BYTES, MealEdit, PipelineError, calculate_meal,
+                           scan_meal, search_foods)
+from meal_insights import build_insights
+from meal_planner import live_personalized, make_weekly_plan
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 
-app = FastAPI(title="FoodSense", description="Offline food analysis demo", version="1.0.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title="FoodSense", description="Whole-meal nutrition estimates", version="2.0.0")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def same_origin_writes(request, call_next):
+    # The scanner uses server-side API credentials. Reject cross-origin
+    # browser submissions, including simple multipart requests.
+    origin = request.headers.get("origin")
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and origin:
+        parsed = urlsplit(origin)
+        if (parsed.scheme, parsed.netloc) != (request.url.scheme, request.url.netloc):
+            return JSONResponse(status_code=403, content={"detail": "Cross-origin requests are not allowed."})
+    return await call_next(request)
+
+
+@app.exception_handler(PipelineError)
+async def pipeline_error_handler(request, exc: PipelineError):
+    return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
 
 # Per 100 g nutrition values. This is demo data, not a medical estimate.
 FOODS: dict[str, dict[str, Any]] = {
@@ -77,22 +93,6 @@ def food_list() -> list[dict[str, Any]]:
          **item["nutrition"]}
         for key, item in FOODS.items()
     ]
-
-
-def recognize_name(hint: str) -> tuple[str, float]:
-    text = hint.lower().replace("_", " ").replace("-", " ")
-    aliases = {
-        "masala_dosa": ("dosa", "masala"),
-        "dal_rice": ("dal", "lentil", "rice"),
-        "idli_sambar": ("idli", "sambar"),
-        "quinoa_bowl": ("quinoa",),
-        "chicken_salad": ("chicken", "salad"),
-        "oats_bowl": ("oat", "berry", "berries"),
-    }
-    for food_id, words in aliases.items():
-        if any(word in text for word in words):
-            return food_id, 0.88
-    return "masala_dosa", 0.42
 
 
 def score_data(n: dict[str, float], food_id: str) -> dict[str, Any]:
@@ -216,77 +216,53 @@ def analyze_food(payload: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/recognize")
 async def recognize_food(
-    file: UploadFile = File(...), hint: str = Form(""), servings: float = Form(1),
-    goal: str = Form("balanced"), diet_style: str = Form("mix"),
-    food_id: str | None = Form(None), ingredients_json: str | None = Form(None),
+    file: UploadFile = File(...),
+    goal: str = Form("balanced"),
+    diet_style: str = Form("mix"),
 ) -> dict[str, Any]:
-    if file.content_type not in {"image/jpeg", "image/png", "image/webp"}:
-        raise HTTPException(status_code=400, detail="Use a JPG, PNG, or WebP food photo.")
-    image = await file.read()
-    if len(image) > 8 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Image is too large (8 MB maximum).")
-    selected, confidence = recognize_name(food_id or hint or file.filename or "")
     try:
-        ingredients = json.loads(ingredients_json) if ingredients_json else None
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=400, detail="Ingredient amounts were not valid JSON.")
-    result = analyze(food_id or selected, servings, goal, ingredients,
-                     {"confidence": confidence, "reason": "Matched the filename or caption to the offline demo catalog."})
-    return ok(result)
+        image = await file.read(MAX_IMAGE_BYTES + 1)
+        return ok(enrich_live(await scan_meal(image, file.content_type or ""), goal, diet_style))
+    finally:
+        await file.close()
+
+
+def fdc_key() -> str:
+    key = os.getenv("FDC_API_KEY", "").strip()
+    if not key:
+        raise PipelineError("Nutrition lookup requires FDC_API_KEY in .env.", 503)
+    return key
+
+
+def enrich_live(result: dict, goal: str, diet_style: str) -> dict:
+    result.update(build_insights(result["food_items"], result["nutrients"]))
+    result["personalized"] = live_personalized(FOODS, goal, diet_style, result["nutrients"])
+    return result
+
+
+@app.post("/api/meal/estimate")
+async def estimate_meal(payload: MealEdit) -> dict[str, Any]:
+    key = fdc_key()
+    async with httpx.AsyncClient(timeout=30) as client:
+        result = await calculate_meal(client, payload.components, key, payload.meal_name)
+        return ok(enrich_live(result, payload.goal, payload.diet_style))
+
+
+@app.get("/api/meal/search")
+async def search_meal_foods(q: str) -> dict[str, Any]:
+    if not 1 <= len(q.strip()) <= 160:
+        raise HTTPException(400, "Search must be 1–160 characters.")
+    key = fdc_key()
+    async with httpx.AsyncClient(timeout=30) as client:
+        return ok(await search_foods(client, q.strip(), key))
 
 
 @app.post("/api/weekly-plan")
 def weekly_plan(payload: dict[str, Any]) -> dict[str, Any]:
-    start = str(payload.get("start_day", "Monday"))
-    end = str(payload.get("end_day", "Sunday"))
-    start_i = DAYS.index(start) if start in DAYS else 0
-    end_i = DAYS.index(end) if end in DAYS else 6
-    indices = []
-    i = start_i
-    while True:
-        indices.append(i)
-        if i == end_i:
-            break
-        i = (i + 1) % 7
-    targets = {
-        "calories": int(payload.get("calories", 1900)), "protein_g": int(payload.get("protein_g", 130)),
-        "carbs_g": int(payload.get("carbs_g", 180)), "fat_g": int(payload.get("fat_g", 55)),
-        "fiber_g": int(payload.get("fiber_g", 30)), "sugar_limit_g": int(payload.get("sugar_limit_g", 30)),
-        "sodium_limit_mg": int(payload.get("sodium_limit_mg", 2000)),
-        "water_liters": float(payload.get("water_liters", 2.5)),
-    }
-    meal_ids = ["oats_bowl", "dal_rice", "chicken_salad", "quinoa_bowl"]
-    days = []
-    for offset, day_i in enumerate(indices):
-        meals = []
-        totals = {key: 0.0 for key in MACROS}
-        for meal_name, food_id in zip(("Breakfast", "Lunch", "Dinner", "Snack"),
-                                      [meal_ids[(offset + n) % len(meal_ids)] for n in range(4)]):
-            food = FOODS[food_id]
-            meal = {"meal": meal_name, "name": food["name"], "portion": 1, "why": "Offline catalog suggestion."}
-            for key in MACROS:
-                meal[key] = food["nutrition"][key]
-                totals[key] += meal[key]
-            meals.append(meal)
-        fit = {}
-        for key, target_key in (("calories", "calories"), ("protein_g", "protein_g"),
-                                ("carbs_g", "carbs_g"), ("fat_g", "fat_g"), ("fiber_g", "fiber_g")):
-            target = targets[target_key]
-            actual = round(totals[key], 1)
-            fit[key] = {"actual": actual, "target": target,
-                        "status": "on target" if abs(actual - target) <= max(10, target * .2) else "adjust"}
-        days.append({"day": DAYS[day_i], "focus": str(payload.get("plan_type", "cut")).replace("_", " "),
-                     "totals": rounded(totals), "target_fit": fit,
-                     "hydration": f"Water goal: {targets['water_liters']} L (adjust to your needs).", "meals": meals})
-    return ok({
-        "label": str(payload.get("plan_type", "cut")).replace("_", " ").title(),
-        "day_range": {"label": f"{DAYS[start_i]} to {DAYS[end_i]}"},
-        "targets": targets, "guidance": "Suggestions use a small offline food catalog and are for demonstration.",
-        "nutrition_strategy": ["Spread protein through the day.", "Include fiber-rich vegetables or legumes."],
-        "nutrient_rotation": [{"nutrient": "Fiber", "target": f">= {targets['fiber_g']} g/day", "food_sources": "oats, lentils, vegetables"},
-                              {"nutrient": "Protein", "target": f"~ {targets['protein_g']} g/day", "food_sources": "lentils, yogurt, eggs, chicken"}],
-        "days": days,
-    })
+    try:
+        return ok(make_weekly_plan(payload, FOODS))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/db-status")
