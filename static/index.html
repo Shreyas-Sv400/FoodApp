@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FoodSense — See what’s really on your plate</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="noise" aria-hidden="true"></div>
+  <header class="top">
+    <a class="brand" href="#">FoodSense</a>
+    <nav>
+      <a href="#scan">Scan</a>
+      <a href="#customize">Customize</a>
+      <a href="#scores">Scores</a>
+      <a href="#guide">Guidance</a>
+      <a href="#plan">Plan</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" id="top">
+      <div class="hero-copy">
+        <p class="eyebrow">Plate intelligence demo</p>
+        <h1>FoodSense</h1>
+        <p class="lede">
+          Upload a meal photo, then customize real ingredients — like oil, potato masala,
+          and dal on a masala dosa — so calories, hidden macros, and guidance match your plate.
+        </p>
+        <div class="cta-row">
+          <a class="btn primary" href="#scan">Scan a meal</a>
+          <button type="button" class="btn ghost" id="demoBtn">Try masala dosa</button>
+        </div>
+      </div>
+      <div class="hero-visual" aria-hidden="true">
+        <div class="orb orb-a"></div>
+        <div class="orb orb-b"></div>
+        <div class="plate">
+          <span>Scan</span>
+          <strong>Macros</strong>
+          <em>Dual score</em>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="scan">
+      <div class="section-head">
+        <h2>Scan &amp; recognize</h2>
+        <p>Image recognition estimates calories and macros from your photo (demo vision + catalog).</p>
+      </div>
+
+      <div class="scan-grid">
+        <form id="scanForm" class="scan-card">
+          <label class="drop" id="dropzone">
+            <input type="file" id="imageInput" accept="image/*" hidden />
+            <div class="drop-inner">
+              <strong>Drop a food photo</strong>
+              <span>or click to browse · JPG/PNG up to 8MB</span>
+            </div>
+            <img id="preview" alt="" hidden />
+          </label>
+
+          <div class="fields">
+            <label>
+              Filename / caption hint
+              <input type="text" id="hint" placeholder="e.g. quinoa bowl, dosa, salmon" />
+            </label>
+            <label>
+              Goal
+              <select id="goal">
+                <option value="balanced">Balanced</option>
+                <option value="pregnancy">Pregnancy</option>
+                <option value="diabetes">Diabetes-friendly</option>
+                <option value="weight_loss">Weight loss</option>
+                <option value="muscle">Muscle</option>
+                <option value="planet">Planet-first</option>
+              </select>
+            </label>
+            <label>
+              Diet style
+              <select id="diet">
+                <option value="vegetarian">Vegetarian</option>
+                <option value="non_vegetarian">Non-vegetarian</option>
+                <option value="mix" selected>Mixed veg + non-veg</option>
+              </select>
+            </label>
+            <label>
+              Servings
+              <input type="number" id="servings" min="0.5" max="5" step="0.5" value="1" />
+            </label>
+          </div>
+
+          <div class="or-catalog">
+            <p>Or pick from catalog</p>
+            <div class="chips" id="foodChips"></div>
+          </div>
+
+          <button type="submit" class="btn primary wide" id="analyzeBtn">Analyze meal</button>
+          <p class="form-note" id="status"></p>
+        </form>
+
+        <aside class="result-shell" id="resultShell" hidden>
+          <div class="result-top">
+            <div>
+              <p class="eyebrow" id="resultEyebrow">Recognized</p>
+              <h3 id="resultName">—</h3>
+              <p id="resultMeta" class="muted"></p>
+            </div>
+            <div class="confidence" id="confidenceBadge" hidden>
+              <span>Vision</span>
+              <strong id="confidenceVal">—</strong>
+            </div>
+          </div>
+
+          <div class="macro-row" id="macroRow"></div>
+          <div class="candidates" id="candidates" hidden></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="panel" id="customize">
+      <div class="section-head">
+        <h2>Customize ingredients</h2>
+        <p>
+          After recognizing a meal, dial each component — batter, potato masala, oil, dal/sambar,
+          chutney, salt, and more. Nutrition and scores recalculate from your amounts.
+        </p>
+      </div>
+      <article class="glass customize-card" id="customizeCard">
+        <p class="muted empty-hint">
+          Analyze a meal first (try <strong>Masala Dosa</strong>), then edit ingredient amounts here.
+        </p>
+      </article>
+    </section>
+
+    <section class="panel split" id="scores">
+      <div class="section-head">
+        <h2>Hidden macros &amp; dual scores</h2>
+        <p>Oil, sugar, and salt estimates — plus nutrient density vs sustainability.</p>
+      </div>
+      <div class="two-col" id="scoresBody">
+        <article class="glass" id="hiddenCard">
+          <h3>Hidden macro detection</h3>
+          <p class="muted empty-hint">Run a scan to estimate cooking oil, added sugar, and salt.</p>
+        </article>
+        <article class="glass" id="dualCard">
+          <h3>Dual scoring system</h3>
+          <p class="muted empty-hint">Nutrient density and sustainability appear here after analysis.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="panel" id="guide">
+      <div class="section-head">
+        <h2>Condition guidance</h2>
+        <p>Pregnancy nutrition and diabetes-friendly fit for the same meal.</p>
+      </div>
+      <div class="two-col" id="guideBody">
+        <article class="glass" id="pregnancyCard">
+          <h3>Pregnancy nutrition</h3>
+          <p class="muted empty-hint">Guidance unlocks after you analyze a food.</p>
+        </article>
+        <article class="glass" id="diabetesCard">
+          <h3>Diabetes-friendly diet</h3>
+          <p class="muted empty-hint">Glycemic-aware recommendations appear here.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="panel" id="plan">
+      <div class="section-head">
+        <h2>Personalized diet suggestions</h2>
+        <p>Next meals plus a manual Monday-to-Sunday diet chart for cut, bulk, and weight loss, with any single day or day range.</p>
+      </div>
+      <article class="glass plan-card" id="planCard">
+        <p class="muted empty-hint">Your personalized plan and weekly diet chart builder will show after analysis.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <strong>FoodSense</strong>
+    <span>Demo only — not medical advice. Estimates use an offline catalog + heuristic vision matching.</span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
